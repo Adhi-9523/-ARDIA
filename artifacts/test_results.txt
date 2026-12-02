@@ -1,0 +1,2 @@
+NOT RUN IN GENERATION ENVIRONMENT.
+Java 21 is present. Maven is not installed in the generation environment, so dependency resolution, compilation and JUnit execution could not be performed. Do not treat synthetic traces as test results. Run: mvn clean test.

@@ -1,0 +1,16 @@
+flowchart TD
+ U[User objective] --> UI[Thymeleaf UI / REST]
+ UI --> GA[Goal analyzer]
+ GA --> PL[Dynamic planner]
+ PL --> TS[LLM tool selector]
+ TS --> TE[Restricted tool executor]
+ TE --> OA[Observation analyzer]
+ OA --> EE[Evidence evaluator]
+ EE -->|gap remains| RP[Strategy replanner]
+ RP --> TS
+ EE --> CE[Completion evaluator]
+ CE -->|incomplete| TS
+ CE -->|sufficient| RG[Report generator]
+ RG --> DB[(SQLite execution memory)]
+ TE --> DB
+ DB --> UI

@@ -1,0 +1,6 @@
+package com.ardia.agent;
+import com.ardia.memory.ExecutionRepository;import com.ardia.model.ResearchExecution;import com.ardia.tools.ResearchTools;import io.micrometer.core.instrument.simple.SimpleMeterRegistry;import org.junit.jupiter.api.Test;import static org.junit.jupiter.api.Assertions.*;import static org.mockito.Mockito.*;
+class AutonomousResearchAgentTest {
+ @Test void rejectsBlankGoal(){var agent=new AutonomousResearchAgent(mock(Reasoner.class),mock(ResearchTools.class),mock(ExecutionRepository.class),new SimpleMeterRegistry(),3);assertThrows(IllegalArgumentException.class,()->agent.run(" "));}
+ @Test void fallbackStillPersistsAndReportsLimitations() throws Exception {Reasoner r=new Reasoner(){public String ask(String s,String p){return "LLM_UNAVAILABLE: test";}public boolean available(){return false;}};ResearchTools t=mock(ResearchTools.class);when(t.search(anyString())).thenReturn("mock research result");ExecutionRepository repo=mock(ExecutionRepository.class);var a=new AutonomousResearchAgent(r,t,repo,new SimpleMeterRegistry(),2);ResearchExecution e=a.run("Study battery recycling");assertNotNull(e.id);assertTrue(e.report.contains("LLM"));verify(repo,atLeastOnce()).save(any());}
+}

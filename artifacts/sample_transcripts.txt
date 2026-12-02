@@ -1,0 +1,10 @@
+SAMPLE TRANSCRIPT TEMPLATE (not a claimed real run)
+1. POST /api/executions {"objective":"Research EV battery recycling pathways"}
+2. GOAL_ANALYZER: objective accepted
+3. PLANNER: model proposes research subtasks when OPENAI_API_KEY is configured
+4. TOOL_EXECUTOR: web_search queries DuckDuckGo Instant Answer API
+5. OBSERVATION_ANALYZER: records returned provider text
+6. EVIDENCE_EVALUATOR / REPLANNER: LLM-backed when configured
+7. REPORT_GENERATOR: report saved in SQLite
+
+Actual execution logs are created by the application at runtime. This file is a format example only.
