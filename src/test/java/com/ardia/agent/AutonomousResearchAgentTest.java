@@ -290,37 +290,53 @@ class AutonomousResearchAgentTest {
         verify(repo, atLeastOnce()).save(any());
     }
 
-    private static String createSearchResults(
-            String prefix,
-            int start) {
 
-        StringBuilder result = new StringBuilder();
-
-        result.append("Provider: Tavily Search API\n");
-        result.append("Query: battery recycling\n\n");
-
-        for (int i = start; i < start + 5; i++) {
-
-            result.append("SOURCE ")
-                    .append(i - start + 1)
-                    .append("\n");
-
-            result.append("Title: Battery Recycling Research ")
-                    .append(i)
-                    .append("\n");
-
-            result.append("Content: This research source discusses "
-                    + "battery recycling processes, recovery of valuable "
-                    + "materials, environmental impacts, and industrial "
-                    + "recycling practices in detail.\n");
-
-            result.append("URL: https://example.com/")
-                    .append(prefix)
-                    .append("/source")
-                    .append(i)
-                    .append("\n\n");
-        }
-
-        return result.toString();
-    }
+	private static String createSearchResults(
+	        String prefix,
+	        int start) {
+	
+	    StringBuilder result = new StringBuilder();
+	
+	    result.append("Provider: Tavily Search API\n");
+	    result.append("Query: battery recycling\n\n");
+	
+	    String[] topics = {
+	            "Lithium-ion battery collection systems and recovery methods",
+	            "Environmental benefits of recovering cobalt and nickel",
+	            "Industrial battery recycling technologies and processes",
+	            "Battery waste management policies and regulatory frameworks",
+	            "Economic opportunities in second-life battery applications",
+	            "Hydrometallurgical techniques for recycling battery materials",
+	            "Environmental assessment of battery recycling facilities",
+	            "Circular economy strategies for sustainable battery production",
+	            "Safety practices for handling and processing battery waste",
+	            "Emerging innovations in battery material recovery"
+	    };
+	
+	    for (int i = start; i < start + 5; i++) {
+	
+	        result.append("SOURCE ")
+	                .append(i - start + 1)
+	                .append("\n");
+	
+	        result.append("Title: Battery Recycling Research ")
+	                .append(i)
+	                .append("\n");
+	
+	        result.append("Content: This research source examines ")
+	                .append(topics[(i - 1) % topics.length])
+	                .append(". It also discusses battery recycling processes, ")
+	                .append("recovery of valuable materials, environmental ")
+	                .append("impacts, and industrial recycling practices ")
+	                .append("with detailed research findings.\n");
+	
+	        result.append("URL: https://example.com/")
+	                .append(prefix)
+	                .append("/source")
+	                .append(i)
+	                .append("\n\n");
+	    }
+	
+	    return result.toString();
+	}
 }

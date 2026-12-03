@@ -20,10 +20,10 @@ import java.util.regex.Matcher;
 @Service
 public class AutonomousResearchAgent {
 
-    private static final int MAX_LLM_CALLS = 6;
-    private static final int RESERVED_VERIFICATION_CALLS = 1;
-    private static final int MAX_RESEARCH_CYCLES = 3;
-
+	private static final int MAX_LLM_CALLS = 7;
+	private static final int RESERVED_VERIFICATION_CALLS = 1;
+	private static final int MAX_RESEARCH_CYCLES = 4;
+	
     private final Reasoner llm;
     private final ResearchTools tools;
     private final ExecutionRepository repo;
@@ -215,6 +215,10 @@ public class AutonomousResearchAgent {
                         || taskType.equals("MIXED")) {
 
                     performSearch(objective, e);
+
+                    if (taskType.equals("MIXED")) {
+                        performMarketCalculationsIfAvailable(e);
+                    }
                 }
 
                 boolean hasCalculationEvidence =
@@ -349,6 +353,36 @@ public class AutonomousResearchAgent {
                                 "COMPLETION_GUARD: redirecting to " + action
                         );
                     }
+                    // Deterministic routing for MIXED tasks.
+
+                    if (taskType.equals("MIXED")) {
+
+                        if (!hasResearchEvidence) {
+
+                            action = "SEARCH";
+
+                        } else if (!hasCalculationEvidence) {
+
+                            action = "CALCULATE";
+
+                        } else {
+
+                            e.successful = true;
+
+                            e.history.add(
+                                    "COMPLETION_EVALUATOR: "
+                                    + "mixed task research and calculation "
+                                    + "evidence verified."
+                            );
+
+                            break;
+                        }
+
+                        e.history.add(
+                                "TASK_ROUTER: mixed task selected "
+                                + action + " based on missing evidence."
+                        );
+                    }
 
                     // Calculation-only task routing.
 
@@ -450,11 +484,15 @@ public class AutonomousResearchAgent {
 
                         performSearch(query, e);
 
-                        e.completed.add(
-                                "Research cycle " + (step + 1)
-                        );
-
-                        repo.save(e);
+	                     // For MIXED market-research tasks, calculate as soon as
+	                     // a valid 2024 and 2030 market-value pair is available.
+	                     if (taskType.equals("MIXED")) {
+	                         performMarketCalculationsIfAvailable(e);
+	                     }
+	
+	                     e.completed.add(
+	                             "Research cycle " + (step + 1)
+	                     );
 
                         if (aiFailed[0]) {
                             break;
@@ -506,20 +544,55 @@ public class AutonomousResearchAgent {
                     && !aiFailed[0]) {
 
                 report = askSafely(
-                        "You are ARDIA's final research report generator. "
-                        + "Write a clear, structured, evidence-grounded report "
-                        + "with an executive summary, findings, applications, "
-                        + "limitations, unresolved questions and recommendations. "
-                        + "Only use facts supported by retrieved evidence. "
-                        + "For every major factual claim, identify the "
-                        + "specific supporting source using its source number "
-                        + "and URL from the retrieved evidence. "
-                        + "Do not cite a source unless its content supports "
-                        + "the associated claim. "
-                        + "If no source supports a claim, explicitly label "
-                        + "it as unsupported or omit it. "
-                        + "Include a final Claim-to-Source Mapping section. "
-                        + "Never fabricate citations or source URLs.",
+						"You are ARDIA's final research report generator. "
+						+ "Write a clear, structured, evidence-grounded report "
+						+ "with an executive summary, findings, applications, "
+						+ "limitations, unresolved questions and recommendations. "
+						
+						+ "Only use facts supported by retrieved evidence. "
+						
+						+ "For every major factual claim, identify the "
+						+ "specific supporting source using its source number "
+						+ "and URL from the retrieved evidence. "
+						
+						+ "Do not cite a source unless its content supports "
+						+ "the associated claim. "
+						
+						+ "If multiple sources report different estimates "
+						+ "for the same metric, explicitly identify and compare "
+						+ "the conflicting estimates. Do not silently omit "
+						+ "a conflicting estimate. "
+						
+						+ "For market-size research, include a comparison "
+						+ "of the reported market estimates, their base years, "
+						+ "forecast years, values and growth rates whenever "
+						+ "these details are available in the evidence. "
+						
+						+ "Explain that differences between estimates may "
+						+ "result from different market definitions, segments, "
+						+ "geographic coverage or research methodologies, "
+						+ "but do not claim a specific reason unless supported "
+						+ "by the retrieved evidence. "
+						
+						+ "If calculations are requested, clearly identify "
+						+ "the selected source and its figures as the calculation "
+						+ "basis. Use the calculator evidence for the results. "
+						
+						+ "Show the calculation formulas, numerical results "
+						+ "and units. Keep calculations consistent with the "
+						+ "selected source. Do not combine figures from "
+						+ "different market estimates. "
+						
+						+ "If sources disagree, explain why one estimate "
+						+ "was selected for calculation, without presenting "
+						+ "it as the universally accepted market size. "
+						
+						+ "If no source supports a claim, explicitly label "
+						+ "it as unsupported or omit it. "
+						
+						+ "Include a final Claim-to-Source Mapping section. "
+						+ "Never fabricate citations or source URLs.",
+
                         "Objective: " + objective
                         + "\nResearch plan: " + e.plan
                         + "\nRetrieved evidence: " + e.observations
@@ -775,165 +848,538 @@ public class AutonomousResearchAgent {
 
     // SEARCH EXECUTION WITH GLOBAL URL DEDUPLICATION
 
-    private void performSearch(
-            String query,
-            ResearchExecution e) {
 
-        try {
+private void performSearch(String query, ResearchExecution e) {
+    try {
+        e.toolCalls++;
 
-            e.toolCalls++;
+        String result = tools.search(query);
 
-            String result = tools.search(query);
-
-            if (!isUsefulEvidence(result)) {
-
-                e.errors.add(
-                        "Search returned no usable evidence for: " + query
-                );
-
-                e.history.add(
-                        "TOOL_EXECUTOR: search returned unusable results"
-                );
-
-                return;
-            }
-
-            Set<String> existingUrls = getExistingSourceUrls(e);
-            
-            String[] sources = result.split("SOURCE ");
-
-            StringBuilder scoredEvidence = new StringBuilder();
-
-            scoredEvidence.append("Provider: Tavily Search API\n");
-            scoredEvidence.append("Query: ").append(query).append("\n");
-
-            int sourceNumber = getNextSourceNumber(e);
-            int addedSources = 0;
-            int duplicateSources = 0;
-
-            for (int i = 1; i < sources.length; i++) {
-
-                String source = sources[i];
-
-                int titleStart = source.indexOf("Title:");
-                int contentStart = source.indexOf("Content:");
-                int urlStart = source.indexOf("URL:");
-
-                if (titleStart < 0
-                        || contentStart < 0
-                        || urlStart < 0) {
-                    continue;
-                }
-
-                String title = source.substring(
-                        titleStart + 6, contentStart
-                ).trim();
-
-                String content = source.substring(
-                        contentStart + 8, urlStart
-                ).trim();
-
-                String url = extractSourceUrl(
-                        source.substring(urlStart + 4)
-                );
-
-                if (title.isBlank()
-                        || content.length() < 80
-                        || url == null) {
-                    continue;
-                }
-
-                String normalizedUrl = normalizeCitationUrl(url);
-
-                if (normalizedUrl == null) {
-                    continue;
-                }
-
-                if (!existingUrls.add(normalizedUrl)) {
-                    duplicateSources++;
-                    continue;
-                }
-
-                int credibility = calculateSourceCredibility(url);
-
-                int relevance = calculateRelevance(
-                        e.objective, title, content
-                );
-
-                scoredEvidence.append("\nSOURCE ")
-                        .append(sourceNumber++)
-                        .append("\nTitle: ")
-                        .append(title)
-                        .append("\nContent: ")
-                        .append(content)
-                        .append("\nURL: ")
-                        .append(url)
-                        .append("\nCredibility: ")
-                        .append(credibility)
-                        .append("/100")
-                        .append("\nRelevance: ")
-                        .append(relevance)
-                        .append("/100")
-                        .append("\n");
-
-                addedSources++;
-            }
-
-            if (addedSources > 0) {
-            	e.successfulSearchCalls++;
-
-                e.observations.add(scoredEvidence.toString());
-
-                e.history.add(
-                        "SOURCE_DEDUPLICATOR: added "
-                        + addedSources
-                        + " unique sources; ignored "
-                        + duplicateSources
-                        + " duplicates."
-                );
-
-                metrics.counter(
-                        "ardia.tool.calls",
-                        "tool", "web_search",
-                        "result", "success"
-                ).increment();
-
-            } else {
-
-                e.errors.add(
-                        "Search returned no new unique sources for: " + query
-                );
-
-                e.history.add(
-                        "SOURCE_DEDUPLICATOR: all usable results were duplicates."
-                );
-            }
-
-        } catch (Exception ex) {
-
+        if (!isUsefulEvidence(result)) {
             e.errors.add(
-                    "Web research failed: "
-                    + ex.getClass().getSimpleName()
-                    + ": " + ex.getMessage()
+                    "Search returned no usable evidence for: " + query
+            );
+            e.history.add(
+                    "TOOL_EXECUTOR: search returned unusable results"
+            );
+            return;
+        }
+
+        Set<String> existingUrls = getExistingSourceUrls(e);
+        Set<String> existingTitles = getExistingSourceTitles(e);
+
+        String[] sources = result.split("SOURCE ");
+
+        StringBuilder scoredEvidence = new StringBuilder();
+        scoredEvidence.append("Provider: Tavily Search API\n");
+        scoredEvidence.append("Query: ").append(query).append("\n");
+
+        int sourceNumber = getNextSourceNumber(e);
+        int addedSources = 0;
+        int duplicateSources = 0;
+        
+        List<String> acceptedContent = new ArrayList<>();
+     
+
+        for (int i = 1; i < sources.length; i++) {
+            String source = sources[i];
+
+            int titleStart = source.indexOf("Title:");
+            int contentStart = source.indexOf("Content:");
+            int urlStart = source.indexOf("URL:");
+
+            if (titleStart < 0 || contentStart < 0 || urlStart < 0) {
+                continue;
+            }
+
+            String title = source.substring(
+                    titleStart + 6, contentStart
+            ).trim();
+
+            String content = source.substring(
+                    contentStart + 8, urlStart
+            ).trim();
+
+            String url = extractSourceUrl(
+                    source.substring(urlStart + 4)
             );
 
-            e.replans++;
+            if (title.isBlank()
+                    || content.length() < 80
+                    || url == null
+                    || isIncompleteMarketSource(title, content)) {
+                continue;
+            }
+            String normalizedUrl = normalizeCitationUrl(url);
 
-            e.history.add(
-                    "TOOL_EXECUTOR: web_search failed"
+            if (normalizedUrl == null) {
+                continue;
+            }
+
+            // First check whether the URL was already collected.
+            if (!existingUrls.add(normalizedUrl)) {
+                duplicateSources++;
+                continue;
+            }
+
+            // Also detect nearly identical content on different URLs.
+            String normalizedTitle = normalizeSourceTitle(title);
+
+	         // Ignore an already collected report title.
+	         if (!existingTitles.add(normalizedTitle)) {
+	             duplicateSources++;
+	             continue;
+	         }
+	
+	         // Also detect nearly identical content.
+	         if (isDuplicateSourceContent(content, e, acceptedContent)) {
+	             duplicateSources++;
+	             continue;
+	         }
+
+            int credibility = calculateSourceCredibility(url);
+            int relevance = calculateRelevance(
+                    e.objective, title, content
             );
 
+            String quality = getSourceQualityLabel(credibility);
+
+            scoredEvidence.append("\nSOURCE ")
+                    .append(sourceNumber++)
+                    .append("\nTitle: ")
+                    .append(title)
+                    .append("\nContent: ")
+                    .append(content)
+                    .append("\nURL: ")
+                    .append(url)
+                    .append("\nCredibility: ")
+                    .append(credibility)
+                    .append("/100")
+                    .append("\nSource quality: ")
+                    .append(quality)
+                    .append("\nRelevance: ")
+                    .append(relevance)
+                    .append("/100")
+                    .append("\n");
+
+            addedSources++;
+            acceptedContent.add(content);
+        }
+
+        if (addedSources > 0) {
+            e.successfulSearchCalls++;
+
+            e.observations.add(scoredEvidence.toString());
+
             e.history.add(
-                    "RECOVERY_CONTROLLER: search failure detected; "
-                    + "another research cycle may attempt recovery."
+                    "SOURCE_DEDUPLICATOR: added "
+                    + addedSources
+                    + " unique sources; ignored "
+                    + duplicateSources
+                    + " duplicates."
             );
 
             metrics.counter(
-                    "ardia.tool.failures",
-                    "tool", "web_search"
+                    "ardia.tool.calls",
+                    "tool", "web_search",
+                    "result", "success"
             ).increment();
+
+        } else {
+            e.errors.add(
+                    "Search returned no new unique sources for: " + query
+            );
+
+            e.history.add(
+                    "SOURCE_DEDUPLICATOR: all usable results were duplicates."
+            );
+        }
+
+    } catch (Exception ex) {
+        e.errors.add(
+                "Web research failed: "
+                + ex.getClass().getSimpleName()
+                + ": " + ex.getMessage()
+        );
+
+        e.replans++;
+
+        e.history.add(
+                "TOOL_EXECUTOR: web_search failed"
+        );
+
+        e.history.add(
+                "RECOVERY_CONTROLLER: search failure detected; "
+                + "another research cycle may attempt recovery."
+        );
+
+        metrics.counter(
+                "ardia.tool.failures",
+                "tool", "web_search"
+        ).increment();
+    }
+}
+
+private boolean isIncompleteMarketSource(
+        String title,
+        String content) {
+
+    String text = (title + " " + content)
+            .toLowerCase(Locale.ROOT);
+
+    // Detect missing market-size values such as:
+    // "$ million", "USD million", or "US$ million".
+    Pattern missingMarketValue = Pattern.compile(
+            "(?:\\$|usd\\s*\\$?|us\\$)\\s*million\\b",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    if (missingMarketValue.matcher(text).find()) {
+        return true;
+    }
+
+    // Detect an empty CAGR percentage, such as "CAGR: %".
+    Pattern missingCagr = Pattern.compile(
+            "\\bcagr\\b\\s*(?:of|:|=)?\\s*%",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    return missingCagr.matcher(text).find();
+}
+
+private Set<String> getExistingSourceTitles(
+        ResearchExecution e) {
+
+    Set<String> titles = new HashSet<>();
+
+    if (e == null || e.observations == null) {
+        return titles;
+    }
+
+    Pattern titlePattern = Pattern.compile(
+            "(?m)^Title:\\s*(.*?)\\s*$"
+    );
+
+    for (String observation : e.observations) {
+        Matcher matcher = titlePattern.matcher(observation);
+
+        while (matcher.find()) {
+            String normalized = normalizeSourceTitle(
+                    matcher.group(1)
+            );
+
+            if (!normalized.isBlank()) {
+                titles.add(normalized);
+            }
         }
     }
+
+    return titles;
+}
+
+private String normalizeSourceTitle(String title) {
+
+    if (title == null || title.isBlank()) {
+        return "";
+    }
+
+    return title.toLowerCase(Locale.ROOT)
+            .replaceAll("[^a-z0-9]+", " ")
+            .trim()
+            .replaceAll("\\s+", " ");
+}
+
+
+
+private boolean isDuplicateSourceContent(
+        String newContent,
+        ResearchExecution e,
+        List<String> acceptedContent) {
+
+    if (newContent == null || newContent.isBlank()) {
+        return false;
+    }
+
+    Set<String> newWords = getNormalizedContentWords(newContent);
+
+    if (newWords.size() < 10) {
+        return false;
+    }
+
+    // Compare against sources collected in previous searches.
+    Pattern contentPattern = Pattern.compile(
+            "(?s)Content:\\s*(.*?)\\nURL:"
+    );
+
+    if (e != null && e.observations != null) {
+        for (String observation : e.observations) {
+            Matcher matcher = contentPattern.matcher(observation);
+
+            while (matcher.find()) {
+                if (hasHighContentSimilarity(
+                        newWords, matcher.group(1))) {
+                    return true;
+                }
+            }
+        }
+    }
+
+    // Also compare against sources accepted in this search response.
+    if (acceptedContent != null) {
+        for (String existingContent : acceptedContent) {
+            if (hasHighContentSimilarity(
+                    newWords, existingContent)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+private boolean hasHighContentSimilarity(
+        Set<String> newWords,
+        String existingContent) {
+
+    Set<String> existingWords =
+            getNormalizedContentWords(existingContent);
+
+    if (existingWords.size() < 10) {
+        return false;
+    }
+
+    Set<String> intersection = new HashSet<>(newWords);
+    intersection.retainAll(existingWords);
+
+    Set<String> union = new HashSet<>(newWords);
+    union.addAll(existingWords);
+
+    double similarity =
+            (double) intersection.size() / union.size();
+
+    return similarity >= 0.85;
+}
+
+
+private Set<String> getNormalizedContentWords(String content) {
+
+    Set<String> words = new HashSet<>();
+
+    if (content == null || content.isBlank()) {
+        return words;
+    }
+
+    String normalized = content.toLowerCase(Locale.ROOT)
+            .replaceAll("[^a-z0-9]+", " ")
+            .trim();
+
+    for (String word : normalized.split("\\s+")) {
+        if (word.length() >= 3) {
+            words.add(word);
+        }
+    }
+
+    return words;
+}
+
+private String getSourceQualityLabel(int credibility) {
+
+    if (credibility >= 80) {
+        return "HIGH (domain-based heuristic)";
+    }
+
+    if (credibility >= 60) {
+        return "MODERATE (domain-based heuristic)";
+    }
+
+    return "LIMITED (domain-based heuristic)";
+}
+
+//AUTOMATIC MARKET-SIZE CALCULATIONS
+
+private void performMarketCalculationsIfAvailable(
+     ResearchExecution e) {
+
+ if (e == null || e.objective == null) {
+     return;
+ }
+
+ String objective = e.objective.toLowerCase(Locale.ROOT);
+
+ boolean needsAbsoluteIncrease =
+         objective.contains("absolute increase");
+
+ boolean needsPercentageGrowth =
+         objective.contains("percentage growth")
+         || objective.contains("percentage increase");
+
+ // This helper is intended for objectives requesting both metrics.
+ if (!needsAbsoluteIncrease || !needsPercentageGrowth) {
+     return;
+ }
+
+ // Find a source containing both the 2024 and 2030 values.
+ double[] values = extractMarketValues(e);
+
+ if (values == null) {
+     e.history.add(
+             "MARKET_CALCULATION: waiting for a source "
+             + "containing both 2024 and 2030 market values."
+     );
+     return;
+ }
+
+ double value2024 = values[0];
+ double value2030 = values[1];
+
+ // Detect which calculations have already been performed.
+ boolean absoluteAlreadyCalculated = false;
+ boolean percentageAlreadyCalculated = false;
+
+ for (String observation : e.observations) {
+
+     if (!observation.startsWith("CALCULATOR EVIDENCE")) {
+         continue;
+     }
+
+     Matcher matcher = Pattern.compile(
+             "(?m)^Expression:\\s*(.+)$"
+     ).matcher(observation);
+
+     if (matcher.find()) {
+
+         String expression = matcher.group(1);
+
+         if (expression.contains("/")) {
+             percentageAlreadyCalculated = true;
+         } else if (expression.contains("-")) {
+             absoluteAlreadyCalculated = true;
+         }
+     }
+ }
+
+ String sourceBasis =
+         "Selected market-size figures: 2024 = "
+         + value2024 + " billion USD; 2030 = "
+         + value2030 + " billion USD.";
+
+ e.history.add(
+         "MARKET_CALCULATION: " + sourceBasis
+ );
+
+ // Calculate the absolute increase.
+ if (!absoluteAlreadyCalculated) {
+
+     String expression =
+             value2030 + " - " + value2024;
+
+     performCalculation(expression, e);
+ }
+
+ // Calculate the percentage growth.
+ if (!percentageAlreadyCalculated) {
+
+     String expression =
+             "((" + value2030 + " - " + value2024
+             + ") / " + value2024 + ") * 100";
+
+     performCalculation(expression, e);
+ }
+}
+
+
+//Extract a 2024 and 2030 market-value pair from the same source.
+private double[] extractMarketValues(ResearchExecution e) {
+
+ if (e == null || e.observations == null) {
+     return null;
+ }
+
+ Pattern valuePattern = Pattern.compile(
+         "(?i)(?:USD\\s*|US\\$\\s*|\\$\\s*)"
+         + "([\\d,]+(?:\\.\\d+)?)\\s*"
+         + "(billion|million)\\b"
+         + ".{0,100}?\\b(2024|2030)\\b"
+ );
+
+ for (String observation : e.observations) {
+
+     // Do not treat calculator evidence as a market source.
+     if (!observation.contains("SOURCE ")) {
+         continue;
+     }
+
+     String[] sourceBlocks = observation.split(
+             "(?m)^SOURCE\\s+\\d+\\b"
+     );
+
+     for (int i = 1; i < sourceBlocks.length; i++) {
+
+         String source = sourceBlocks[i];
+
+         int contentStart = source.indexOf("Content:");
+         int urlStart = source.indexOf("\nURL:");
+
+         if (contentStart < 0 || urlStart < 0
+                 || urlStart <= contentStart) {
+             continue;
+         }
+
+         String content = source.substring(
+                 contentStart + 8,
+                 urlStart
+         );
+
+         double value2024 = -1;
+         double value2030 = -1;
+
+         Matcher matcher = valuePattern.matcher(content);
+
+         while (matcher.find()) {
+
+             try {
+
+                 double value = Double.parseDouble(
+                         matcher.group(1).replace(",", "")
+                 );
+
+                 String unit = matcher.group(2)
+                         .toLowerCase(Locale.ROOT);
+
+                 int year = Integer.parseInt(
+                         matcher.group(3)
+                 );
+
+                 // Convert million USD to billion USD.
+                 if (unit.equals("million")) {
+                     value = value / 1000.0;
+                 }
+
+                 if (year == 2024) {
+                     value2024 = value;
+                 } else if (year == 2030) {
+                     value2030 = value;
+                 }
+
+             } catch (NumberFormatException ignored) {
+                 // Ignore malformed market values.
+             }
+         }
+
+         // Both figures must come from the same source.
+         if (value2024 > 0 && value2030 > 0) {
+             return new double[] {
+                     value2024,
+                     value2030
+             };
+         }
+     }
+ }
+
+ return null;
+}
+
+
 
     // CALCULATOR TOOL
 
@@ -1012,12 +1458,38 @@ public class AutonomousResearchAgent {
         }
     }
 
-    private boolean hasCalculationEvidence(ResearchExecution e) {
 
-        return e.observations.stream()
-                .anyMatch(observation ->
-                        observation.startsWith("CALCULATOR EVIDENCE"));
+private boolean hasCalculationEvidence(ResearchExecution e) {
+
+    if (e == null || e.observations == null) {
+        return false;
     }
+
+    String objective = e.objective == null
+            ? ""
+            : e.objective.toLowerCase(Locale.ROOT);
+
+    long calculationCount = e.observations.stream()
+            .filter(observation ->
+                    observation.startsWith("CALCULATOR EVIDENCE"))
+            .count();
+
+    boolean needsAbsoluteIncrease =
+            objective.contains("absolute increase");
+
+    boolean needsPercentageGrowth =
+            objective.contains("percentage growth")
+            || objective.contains("percentage increase");
+
+    // Objectives requesting both calculations need two
+    // separately recorded calculator results.
+    if (needsAbsoluteIncrease && needsPercentageGrowth) {
+        return calculationCount >= 2;
+    }
+
+    // Other calculation tasks need at least one result.
+    return calculationCount >= 1;
+}
 
     // SEARCH RESULT VALIDATION
 
@@ -1464,98 +1936,147 @@ public class AutonomousResearchAgent {
 
     // SOURCE CREDIBILITY SCORING
 
-    private int calculateSourceCredibility(String url) {
 
-        if (url == null || url.isBlank()) {
+private int calculateSourceCredibility(String url) {
+
+    if (url == null || url.isBlank()) {
+        return 0;
+    }
+
+    String domain;
+
+    try {
+        domain = URI.create(url).getHost();
+
+        if (domain == null) {
             return 0;
         }
 
-        String domain;
+        domain = domain.toLowerCase(Locale.ROOT);
 
-        try {
-
-            domain = URI.create(url).getHost();
-
-            if (domain == null) {
-                return 0;
-            }
-
-            domain = domain.toLowerCase(Locale.ROOT);
-
-        } catch (IllegalArgumentException ex) {
-            return 0;
+        // Remove www. prefix.
+        if (domain.startsWith("www.")) {
+            domain = domain.substring(4);
         }
 
-        if (domain.equals("academia.edu")
-                || domain.endsWith(".academia.edu")
-                || domain.equals("researchgate.net")
-                || domain.endsWith(".researchgate.net")
-                || domain.equals("facebook.com")
-                || domain.endsWith(".facebook.com")
-                || domain.equals("youtube.com")
-                || domain.endsWith(".youtube.com")
-                || domain.equals("medium.com")
-                || domain.endsWith(".medium.com")) {
-            return 35;
-        }
+    } catch (IllegalArgumentException ex) {
+        return 0;
+    }
 
-        if (domain.equals("researcher.life")
-                || domain.endsWith(".researcher.life")) {
-            return 60;
-        }
+    // 1. Social platforms and user-generated content.
+    if (domain.equals("academia.edu")
+            || domain.endsWith(".academia.edu")
+            || domain.equals("researchgate.net")
+            || domain.endsWith(".researchgate.net")
+            || domain.equals("facebook.com")
+            || domain.endsWith(".facebook.com")
+            || domain.equals("youtube.com")
+            || domain.endsWith(".youtube.com")
+            || domain.equals("medium.com")
+            || domain.endsWith(".medium.com")) {
+        return 35;
+    }
 
-        if (domain.equals("who.int")
-                || domain.endsWith(".who.int")
-                || domain.equals("cdc.gov")
-                || domain.endsWith(".cdc.gov")
-                || domain.equals("nih.gov")
-                || domain.endsWith(".nih.gov")
-                || domain.equals("fda.gov")
-                || domain.endsWith(".fda.gov")) {
-            return 95;
-        }
+    // 2. Recognized research and scientific institutions.
+    if (domain.equals("who.int")
+            || domain.endsWith(".who.int")
+            || domain.equals("cdc.gov")
+            || domain.endsWith(".cdc.gov")
+            || domain.equals("nih.gov")
+            || domain.endsWith(".nih.gov")
+            || domain.equals("fda.gov")
+            || domain.endsWith(".fda.gov")) {
+        return 95;
+    }
 
-        if (domain.endsWith(".gov")
-                || domain.endsWith(".gov.in")
-                || domain.equals("gov.uk")
-                || domain.endsWith(".gov.uk")) {
-            return 90;
-        }
+    // 3. Other government domains.
+    if (domain.endsWith(".gov")
+            || domain.endsWith(".gov.in")
+            || domain.equals("gov.uk")
+            || domain.endsWith(".gov.uk")) {
+        return 90;
+    }
 
-        if (domain.equals("pubmed.ncbi.nlm.nih.gov")
-                || domain.endsWith(".ncbi.nlm.nih.gov")
-                || domain.equals("arxiv.org")) {
-            return 85;
-        }
+    // 4. Scientific databases and preprint repositories.
+    if (domain.equals("pubmed.ncbi.nlm.nih.gov")
+            || domain.endsWith(".ncbi.nlm.nih.gov")) {
+        return 90;
+    }
 
-        if (domain.equals("nature.com")
-                || domain.endsWith(".nature.com")
-                || domain.equals("nejm.org")
-                || domain.endsWith(".nejm.org")
-                || domain.equals("thelancet.com")
-                || domain.endsWith(".thelancet.com")
-                || domain.equals("bmj.com")
-                || domain.endsWith(".bmj.com")
-                || domain.equals("jamanetwork.com")
-                || domain.endsWith(".jamanetwork.com")
-                || domain.equals("plos.org")
-                || domain.endsWith(".plos.org")) {
-            return 85;
-        }
+    if (domain.equals("arxiv.org")) {
+        return 80;
+    }
 
-        if (domain.endsWith(".edu")
-                || domain.endsWith(".ac.in")
-                || domain.endsWith(".edu.in")
-                || domain.endsWith(".ac.uk")) {
-            return 75;
-        }
+    // 5. Established scientific journals and publishers.
+    if (domain.equals("nature.com")
+            || domain.endsWith(".nature.com")
+            || domain.equals("nejm.org")
+            || domain.endsWith(".nejm.org")
+            || domain.equals("thelancet.com")
+            || domain.endsWith(".thelancet.com")
+            || domain.equals("bmj.com")
+            || domain.endsWith(".bmj.com")
+            || domain.equals("jamanetwork.com")
+            || domain.endsWith(".jamanetwork.com")
+            || domain.equals("plos.org")
+            || domain.endsWith(".plos.org")) {
+        return 85;
+    }
 
-        if (domain.endsWith(".org")) {
-            return 65;
-        }
+    // 6. Academic institutions.
+    if (domain.endsWith(".edu")
+            || domain.endsWith(".ac.in")
+            || domain.endsWith(".edu.in")
+            || domain.endsWith(".ac.uk")) {
+        return 75;
+    }
 
+    // 7. Research-focused commercial publishers and databases.
+    if (domain.equals("researcher.life")
+            || domain.endsWith(".researcher.life")) {
+        return 60;
+    }
+
+    if (domain.equals("valuates.com")
+            || domain.endsWith(".valuates.com")) {
+        return 60;
+    }
+
+    // 8. Professional and specialist organizations.
+    if (domain.equals("aiim.org")
+            || domain.endsWith(".aiim.org")) {
+        return 65;
+    }
+
+    // 9. General nonprofit organizations.
+    if (domain.endsWith(".org")) {
+        return 65;
+    }
+
+    // 10. Press-release distribution and syndicated content.
+    if (domain.equals("globenewswire.com")
+            || domain.endsWith(".globenewswire.com")
+            || domain.equals("prnewswire.com")
+            || domain.endsWith(".prnewswire.com")
+            || domain.equals("businesswire.com")
+            || domain.endsWith(".businesswire.com")) {
         return 50;
     }
+
+    // 11. Financial and general news platforms.
+    if (domain.equals("finance.yahoo.com")
+            || domain.endsWith(".finance.yahoo.com")
+            || domain.equals("yahoo.com")
+            || domain.endsWith(".yahoo.com")
+            || domain.equals("tmcnet.com")
+            || domain.endsWith(".tmcnet.com")) {
+        return 50;
+    }
+
+    // 12. Other commercial domains.
+    return 50;
+}
+
 
     // FALLBACK REPORT
 
@@ -1654,10 +2175,11 @@ public class AutonomousResearchAgent {
             }
         }
 
-        // 3. Validate source-number references in the report.
+     // 3. Validate source-number references in the report.
         Set<Integer> citedSourceNumbers = new HashSet<>();
         List<Integer> invalidSourceNumbers = new ArrayList<>();
 
+        // Recognize explicit references such as SOURCE 2 or [SOURCE 2].
         Pattern citationPattern = Pattern.compile(
                 "(?i)\\[?\\bSOURCE\\s*#?\\s*(\\d+)\\b\\]?"
         );
@@ -1681,6 +2203,31 @@ public class AutonomousResearchAgent {
 
             } catch (NumberFormatException ignored) {
                 // Ignore malformed source references.
+            }
+        }
+
+        // Also recognize numeric citations such as [2], [3], and [8].
+        // Only accept numbers that actually exist in retrieved evidence.
+        Pattern numericCitationPattern = Pattern.compile(
+                "\\[(\\d{1,3})\\]"
+        );
+
+        Matcher numericCitationMatcher =
+                numericCitationPattern.matcher(report);
+
+        while (numericCitationMatcher.find()) {
+
+            try {
+                int sourceNumber = Integer.parseInt(
+                        numericCitationMatcher.group(1)
+                );
+
+                if (evidenceSourceNumbers.contains(sourceNumber)) {
+                    citedSourceNumbers.add(sourceNumber);
+                }
+
+            } catch (NumberFormatException ignored) {
+                // Ignore malformed numeric citations.
             }
         }
 

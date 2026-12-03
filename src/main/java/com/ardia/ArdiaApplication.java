@@ -9,4 +9,4 @@ public class ArdiaApplication {
     public static void main(String[] args) {
         SpringApplication.run(ArdiaApplication.class, args);
     }
-}
+}	 
