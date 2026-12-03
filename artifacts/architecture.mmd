@@ -1,16 +1,40 @@
+
 flowchart TD
- U[User objective] --> UI[Thymeleaf UI / REST]
- UI --> GA[Goal analyzer]
- GA --> PL[Dynamic planner]
- PL --> TS[LLM tool selector]
- TS --> TE[Restricted tool executor]
- TE --> OA[Observation analyzer]
- OA --> EE[Evidence evaluator]
- EE -->|gap remains| RP[Strategy replanner]
- RP --> TS
- EE --> CE[Completion evaluator]
- CE -->|incomplete| TS
- CE -->|sufficient| RG[Report generator]
- RG --> DB[(SQLite execution memory)]
- TE --> DB
- DB --> UI
+    A["User submits objective"] --> B["Spring Boot Web UI / REST API"]
+    B --> C["Validate and persist execution"]
+    C --> D["Task classification"]
+    D --> E["Planning and reasoning"]
+
+    E --> F{"Select next action"}
+
+    F -->|SEARCH| G["Tavily Search Tool"]
+    F -->|CALCULATE| H["Java Calculator"]
+    F -->|COMPLETE| L["Completion evaluation"]
+
+    G --> I["Record search result or failure"]
+    H --> J["Record calculation result or failure"]
+
+    I --> K["Evidence and observation tracking"]
+    J --> K
+
+    K --> M{"Required evidence available?"}
+    M -->|No, recovery possible| N["Retry or replan"]
+    N --> E
+    M -->|Yes| E
+    M -->|No, limits reached| O["Incomplete execution"]
+
+    L --> P{"Completion requirements satisfied?"}
+    P -->|No| N
+    P -->|Yes| Q["Generate structured report"]
+
+    Q --> R["Citation URL and source-number validation"]
+    R --> S["AI-assisted claim-support review"]
+    S --> T["Persist final report and status"]
+
+    O --> U["Persist errors and execution history"]
+    T --> V["Display execution and report"]
+    U --> V
+
+    C <--> W[("SQLite execution storage")]
+    T <--> W
+    U <--> W

@@ -1,10 +1,199 @@
-SAMPLE TRANSCRIPT TEMPLATE (not a claimed real run)
-1. POST /api/executions {"objective":"Research EV battery recycling pathways"}
-2. GOAL_ANALYZER: objective accepted
-3. PLANNER: model proposes research subtasks when OPENAI_API_KEY is configured
-4. TOOL_EXECUTOR: web_search queries DuckDuckGo Instant Answer API
-5. OBSERVATION_ANALYZER: records returned provider text
-6. EVIDENCE_EVALUATOR / REPLANNER: LLM-backed when configured
-7. REPORT_GENERATOR: report saved in SQLite
 
-Actual execution logs are created by the application at runtime. This file is a format example only.
+ARDIA — SAMPLE EXECUTION TRANSCRIPTS
+=====================================
+
+IMPORTANT:
+The following examples illustrate expected ARDIA workflows.
+They are documentation examples, not verbatim recordings of live
+Gemini or Tavily API responses.
+
+
+------------------------------------------------------------
+SAMPLE 1 — RESEARCH TASK
+------------------------------------------------------------
+
+USER OBJECTIVE:
+Research the benefits and limitations of artificial intelligence
+in healthcare. Use reliable sources and produce a structured report.
+
+TASK TYPE:
+RESEARCH
+
+PLAN:
+1. Identify relevant healthcare AI topics.
+2. Search for reliable sources.
+3. Collect and evaluate source evidence.
+4. Check whether sufficient evidence is available.
+5. Generate a structured report.
+6. Validate citations and review claim support.
+
+TOOL ACTIVITY:
+- Tool: Tavily Search
+- Purpose: Retrieve healthcare AI research evidence.
+- Result: Search evidence recorded.
+
+- Tool: Tavily Search
+- Purpose: Retrieve additional sources.
+- Result: Additional evidence recorded.
+
+EVIDENCE REVIEW:
+- Source titles and URLs recorded.
+- Source numbering maintained.
+- Evidence quantity and topic coverage evaluated.
+
+FINAL REPORT SECTIONS:
+- Executive Summary
+- Key Findings
+- Benefits
+- Limitations
+- Recommendations
+- References
+- Citation Validation
+- AI-Assisted Claim-Support Review
+
+EXPECTED OUTCOME:
+The task should only be marked successful when the research
+completion requirements are satisfied.
+
+
+------------------------------------------------------------
+SAMPLE 2 — CALCULATION TASK
+------------------------------------------------------------
+
+USER OBJECTIVE:
+Calculate (250 - 100) / 100 * 100 and explain the result.
+
+TASK TYPE:
+CALCULATION
+
+PLAN:
+1. Identify the arithmetic expression.
+2. Send the expression to the calculator.
+3. Record the calculation result.
+4. Explain the result.
+
+TOOL ACTIVITY:
+- Tool: Java Calculator
+- Expression: (250 - 100) / 100 * 100
+- Result: 150
+
+CALCULATION:
+(250 - 100) / 100 * 100
+= 150 / 100 * 100
+= 150
+
+FINAL REPORT:
+The calculated result is 150.
+
+EXPECTED OUTCOME:
+The calculation evidence should be recorded before the task
+is marked successful.
+
+
+------------------------------------------------------------
+SAMPLE 3 — MIXED RESEARCH AND CALCULATION TASK
+------------------------------------------------------------
+
+USER OBJECTIVE:
+Research a market's size in two different years using reliable
+sources. Calculate the absolute increase and percentage growth.
+
+TASK TYPE:
+MIXED
+
+PLAN:
+1. Search for the first year's market size.
+2. Search for the second year's market size.
+3. Extract the two figures and their source references.
+4. Calculate the absolute increase.
+5. Calculate percentage growth.
+6. Generate a report with source references and calculations.
+
+TOOL ACTIVITY:
+- Tool: Tavily Search
+- Purpose: Find the first market-size figure.
+- Result: Evidence recorded.
+
+- Tool: Tavily Search
+- Purpose: Find the second market-size figure.
+- Result: Additional evidence recorded.
+
+- Tool: Java Calculator
+- Purpose: Calculate absolute increase.
+- Expression: 180 - 120
+- Result: 60
+
+- Tool: Java Calculator
+- Purpose: Calculate percentage growth.
+- Expression: (60 / 120) * 100
+- Result: 50
+
+CALCULATION:
+Absolute increase = 180 - 120 = 60
+
+Percentage growth = (60 / 120) * 100 = 50%
+
+FINAL REPORT SECTIONS:
+- Executive Summary
+- Market Figures
+- Absolute Increase
+- Percentage Growth
+- Source References
+- Citation Validation
+- AI-Assisted Claim-Support Review
+
+EXPECTED OUTCOME:
+Both research evidence and calculation evidence must be present
+before a MIXED task can be considered complete.
+
+
+------------------------------------------------------------
+SAMPLE 4 — SEARCH FAILURE AND RECOVERY
+------------------------------------------------------------
+
+USER OBJECTIVE:
+Research a topic using reliable sources and produce a report.
+
+EXECUTION:
+1. Agent creates a research plan.
+2. Agent selects Tavily Search.
+3. Initial search attempt fails.
+4. Failure is recorded in execution history.
+5. Agent evaluates whether recovery is possible.
+6. Agent replans or retries.
+7. A later search succeeds.
+8. Additional evidence is collected.
+9. Completion requirements are evaluated.
+10. Report is generated if sufficient evidence is available.
+
+RECORDED INFORMATION:
+- Failed tool attempts
+- Successful search calls
+- Replanning count
+- Retrieved source evidence
+- Execution history
+- Final completion status
+
+EXPECTED OUTCOME:
+A temporary tool failure should not automatically terminate
+an execution if recovery remains possible.
+
+If required evidence cannot be collected, the execution
+should remain incomplete rather than falsely reporting success.
+
+
+------------------------------------------------------------
+IMPLEMENTATION NOTES
+------------------------------------------------------------
+
+- Gemini is used for AI reasoning.
+- Tavily is used for web search.
+- The Java calculator handles arithmetic expressions.
+- SQLite stores execution information.
+- Citation validation checks source references and URLs.
+- Claim-support review is AI-assisted, not independent verification.
+- API rate limits and unavailable services can prevent completion.
+
+For actual submission evidence, replace these examples with
+screenshots or copied execution logs from your own ARDIA application.
+Do not present illustrative values as live research findings.

@@ -1,1 +1,85 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARDIA Execution</title><link rel="stylesheet" href="/style.css"></head><body><nav><b><a href="/">ARDIA</a></b><span>Execution detail</span><a href="/history">History</a></nav><main><p class="eyebrow">EXECUTION <span th:text="${execution.id}"></span></p><h1 th:text="${execution.objective}">Objective</h1><p>Status: <b th:text="${execution.status}"></b> · Tools: <b th:text="${execution.toolCalls}"></b> · Replans: <b th:text="${execution.replans}"></b></p><section><h2>Plan</h2><ol><li th:each="p : ${execution.plan}" th:text="${p}"></li></ol></section><section><h2>Execution events</h2><ul><li th:each="h : ${execution.history}" th:text="${h}"></li></ul></section><section><h2>Evidence & observations</h2><article th:each="o : ${execution.observations}" class="evidence" th:text="${o}"></article></section><section><h2>Errors / limitations</h2><ul><li th:each="e : ${execution.errors}" th:text="${e}"></li><li th:if="${#lists.isEmpty(execution.errors)}">No recorded errors.</li></ul></section><section><h2>Final report</h2><pre th:text="${execution.report}"></pre></section><a href="/">← New research</a></main></body></html>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>ARDIA Execution</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<nav>
+    <b><a href="/">ARDIA</a></b>
+    <span>Execution detail</span>
+    <a href="/history">History</a>
+</nav>
+
+<main>
+
+    <p class="eyebrow">
+        EXECUTION
+        <span th:text="${execution.id}"></span>
+    </p>
+
+    <h1 th:text="${execution.objective}">Objective</h1>
+
+    <p>
+        Status:
+        <b th:text="${execution.status}"></b>
+        · Total tools:
+        <b th:text="${execution.toolCalls + execution.calculatorCalls}"></b>
+        · Web searches:
+        <b th:text="${execution.toolCalls}"></b>
+        · Calculations:
+        <b th:text="${execution.calculatorCalls}"></b>
+        · Replans:
+        <b th:text="${execution.replans}"></b>
+    </p>
+
+    <section>
+        <h2>Plan</h2>
+        <ol>
+            <li th:each="p : ${execution.plan}"
+                th:text="${p}"></li>
+        </ol>
+    </section>
+
+    <section>
+        <h2>Execution events</h2>
+        <ul>
+            <li th:each="h : ${execution.history}"
+                th:text="${h}"></li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>Evidence &amp; observations</h2>
+        <article th:each="o : ${execution.observations}"
+                 class="evidence"
+                 th:text="${o}">
+        </article>
+    </section>
+
+    <section>
+        <h2>Errors / limitations</h2>
+        <ul>
+            <li th:each="e : ${execution.errors}"
+                th:text="${e}"></li>
+
+            <li th:if="${#lists.isEmpty(execution.errors)}">
+                No recorded errors.
+            </li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>Final report</h2>
+        <pre th:text="${execution.report}"></pre>
+    </section>
+
+    <a href="/">← New research</a>
+
+</main>
+</body>
+</html>

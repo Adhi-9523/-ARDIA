@@ -133,21 +133,211 @@ public class ResearchTools {
     public String calculate(String expression) {
 
         try {
-            String s = expression.replaceAll(
-                    "[^0-9+*/().%\\- ]", ""
-            ).trim();
 
-            if (s.isBlank()) {
-                return "No safe numeric expression found.";
+            if (expression == null || expression.isBlank()) {
+                return "CALCULATION_ERROR: Expression cannot be empty.";
             }
 
-            return "Calculator accepts basic arithmetic only. "
-                    + "Expression received: " + s
-                    + ". Use the LLM to explain; "
-                    + "no arbitrary code is evaluated.";
+            if (expression.length() > 200) {
+                return "CALCULATION_ERROR: Expression is too long.";
+            }
+
+            ArithmeticParser parser = new ArithmeticParser(expression);
+
+            double result = parser.parse();
+
+            if (!Double.isFinite(result)) {
+                return "CALCULATION_ERROR: Result is not a finite number.";
+            }
+
+            String formattedResult = java.math.BigDecimal
+                    .valueOf(result)
+                    .stripTrailingZeros()
+                    .toPlainString();
+
+            return "RESULT: " + expression + " = " + formattedResult;
 
         } catch (Exception e) {
-            return "Calculation unavailable: " + e.getMessage();
+
+            return "CALCULATION_ERROR: " + e.getMessage();
+        }
+    }
+    private static class ArithmeticParser {
+
+        private final String input;
+        private int position = 0;
+
+        ArithmeticParser(String input) {
+            this.input = input;
+        }
+
+        public double parse() {
+
+            double result = parseExpression();
+
+            skipSpaces();
+
+            if (position != input.length()) {
+                throw new IllegalArgumentException(
+                        "Unexpected character at position " + position
+                );
+            }
+
+            return result;
+        }
+
+        // Addition and subtraction
+        private double parseExpression() {
+
+            double value = parseTerm();
+
+            while (true) {
+
+                skipSpaces();
+
+                if (match('+')) {
+                    value += parseTerm();
+
+                } else if (match('-')) {
+                    value -= parseTerm();
+
+                } else {
+                    return value;
+                }
+            }
+        }
+
+        // Multiplication, division and remainder
+        private double parseTerm() {
+
+            double value = parseFactor();
+
+            while (true) {
+
+                skipSpaces();
+
+                if (match('*')) {
+                    value *= parseFactor();
+
+                } else if (match('/')) {
+
+                    double divisor = parseFactor();
+
+                    if (divisor == 0) {
+                        throw new ArithmeticException(
+                                "Division by zero is not allowed."
+                        );
+                    }
+
+                    value /= divisor;
+
+                } else if (match('%')) {
+
+                    double divisor = parseFactor();
+
+                    if (divisor == 0) {
+                        throw new ArithmeticException(
+                                "Remainder by zero is not allowed."
+                        );
+                    }
+
+                    value %= divisor;
+
+                } else {
+                    return value;
+                }
+            }
+        }
+
+        // Numbers, parentheses and unary signs
+        private double parseFactor() {
+
+            skipSpaces();
+
+            if (match('+')) {
+                return parseFactor();
+            }
+
+            if (match('-')) {
+                return -parseFactor();
+            }
+
+            if (match('(')) {
+
+                double value = parseExpression();
+
+                skipSpaces();
+
+                if (!match(')')) {
+                    throw new IllegalArgumentException(
+                            "Missing closing parenthesis."
+                    );
+                }
+
+                return value;
+            }
+
+            return parseNumber();
+        }
+
+        private double parseNumber() {
+
+            skipSpaces();
+
+            int start = position;
+            boolean decimalFound = false;
+
+            while (position < input.length()) {
+
+                char c = input.charAt(position);
+
+                if (Character.isDigit(c)) {
+                    position++;
+
+                } else if (c == '.' && !decimalFound) {
+                    decimalFound = true;
+                    position++;
+
+                } else {
+                    break;
+                }
+            }
+
+            if (start == position) {
+                throw new IllegalArgumentException(
+                        "Expected a number at position " + position
+                );
+            }
+
+            String number = input.substring(start, position);
+
+            try {
+                return Double.parseDouble(number);
+
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Invalid number.");
+            }
+        }
+
+        private boolean match(char expected) {
+
+            if (position < input.length()
+                    && input.charAt(position) == expected) {
+
+                position++;
+                return true;
+            }
+
+            return false;
+        }
+
+        private void skipSpaces() {
+
+            while (position < input.length()
+                    && Character.isWhitespace(input.charAt(position))) {
+
+                position++;
+            }
         }
     }
 }

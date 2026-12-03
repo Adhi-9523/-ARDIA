@@ -1,2 +1,96 @@
-NOT RUN IN GENERATION ENVIRONMENT.
-Java 21 is present. Maven is not installed in the generation environment, so dependency resolution, compilation and JUnit execution could not be performed. Do not treat synthetic traces as test results. Run: mvn clean test.
+
+ARDIA — AUTOMATED TEST RESULTS
+==============================
+
+Project: ARDIA
+Language: Java 21
+Framework: Spring Boot 3.5.8
+Test framework: JUnit / Mockito
+Build tool: Maven
+
+LATEST REPORTED TEST RUN
+-----------------------
+
+Date: 2026-12-03
+Command: mvn test
+Result: BUILD SUCCESS
+
+The project owner confirmed that the Maven test run completed
+successfully after the claim-support review update.
+
+Exact test count and execution duration were not recorded here.
+
+
+TEST COVERAGE
+-------------
+
+1. AutonomousResearchAgentTest
+
+- rejectsBlankGoal
+  Checks that blank objectives are rejected.
+
+- fallbackStillPersistsAndReportsLimitations
+  Checks fallback behavior when the AI provider is unavailable.
+
+- searchFailureIsRecordedAndExecutionRemainsIncomplete
+  Checks that search failures are recorded and do not produce
+  false successful completion.
+
+- calculatorFailureDoesNotProduceFalseCompletion
+  Checks that calculator failures do not produce false completion.
+
+- recoversAfterTemporarySearchFailure
+  Checks recovery after a temporary search failure.
+  Also checks execution history, search-call tracking,
+  replanning, and citation validation warnings.
+
+
+2. ResearchToolsTest
+
+Calculator test coverage:
+
+- Addition
+- Division
+- Parentheses
+- Arithmetic operator precedence
+- Division by zero
+- Calculation expression extraction
+
+
+MANUAL VERIFICATION
+-------------------
+
+Previously reported application checks:
+
+- GET /actuator/health returned HTTP 200.
+- Application health reported UP.
+- GET / returned HTTP 200.
+- GET /history returned HTTP 200.
+- POST /run returned an HTTP redirect.
+- GET /execution/{id} returned HTTP 200.
+
+These are previously reported application checks, not a
+claim that every endpoint was retested on 2026-12-03.
+
+
+TESTING LIMITATIONS
+-------------------
+
+- Unit tests do not prove that every live Gemini response
+  will be correct.
+- External API behavior depends on provider availability
+  and rate limits.
+- Citation validation checks reference traceability,
+  not independent factual accuracy.
+- AI-assisted claim-support review can make mistakes.
+- Manual end-to-end testing with valid API credentials
+  is still required before final submission.
+
+
+FINAL TEST STATUS
+-----------------
+
+Latest reported Maven test result: BUILD SUCCESS
+
+Before submission, run the complete test suite again and
+retain the actual Eclipse/Maven console output as evidence.
